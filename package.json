@@ -1,0 +1,16 @@
+{
+  "name": "ren-gongzuo-shenghuo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "「人、工作、生活」本地搜索入口：百度 / 必应 / Google 一键切换 + 必应每日壁纸",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "backfill": "node tools/backfill.js",
+    "backfill:history": "node tools/backfill-history.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

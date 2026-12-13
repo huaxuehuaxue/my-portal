@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>人、工作、生活</title>
+<meta name="description" content="一个本地部署的个人搜索入口：百度 / 必应 / Google 一键切换，每日必应壁纸。" />
+<meta name="theme-color" content="#0a0f15" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body data-engine="baidu">
+<div id="bg" class="bg" aria-hidden="true"></div>
+<div class="scrim" aria-hidden="true"></div>
+<div class="veil" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="today">
+    <span id="today">—</span>
+    <span class="lunar-row">
+      <button class="lunar" id="lunar" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lunarPanel">—</button>
+      <button class="weather" id="weather" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="weatherPanel" hidden></button>
+    </span>
+    <button class="festival" id="festival" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="eventPanel" hidden>—</button>
+    <div class="event-panel" id="eventPanel" hidden></div>
+    <div class="weather-panel" id="weatherPanel" hidden></div>
+    <div class="lunar-panel" id="lunarPanel" hidden></div>
+  </div>
+  <div class="top-right">
+    <a id="wallTitle" class="wall-title" href="https://www.bing.com" target="_blank" rel="noopener" title="必应每日壁纸">今日壁纸</a>
+    <button id="nextWall" class="ghost icon-only" type="button" title="换一张（← 前一天，Shift 反向）" aria-label="换一张">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.66-5.66L20 8.7M20 12a8 8 0 0 1-13.66 5.66L4 15.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 4.5v4.2h-4.2M4 19.5v-4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="todo-wrap">
+      <button id="todoBtn" class="ghost todo-btn" type="button" title="今日待办" aria-haspopup="true" aria-expanded="false" aria-controls="todoPanel">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 7h9M4 12h9M4 17h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15 15l2.2 2.2L21 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>待办</span>
+        <b class="todo-badge" id="todoBadge" hidden>0</b>
+        <span class="todo-dot" id="todoDot" hidden></span>
+      </button>
+      <div class="todo-panel" id="todoPanel" hidden>
+        <div class="todo-head">今日待办 <span id="todoCount"></span></div>
+        <form id="todoForm" class="todo-form" autocomplete="off">
+          <input id="todoInput" type="text" maxlength="120" placeholder="添加待办，可设日期与时间" />
+          <div class="todo-form-row">
+            <input id="todoDate" type="date" class="todo-date-input" aria-label="日期" />
+            <input id="todoTime" type="time" class="todo-time-input" aria-label="时间（可选）" />
+            <button id="todoRepeat" class="todo-repeat" type="button" title="重复：不重复" aria-label="重复">↻</button>
+          </div>
+        </form>
+        <input id="todoSearch" class="todo-search" type="text" placeholder="搜索待办" autocomplete="off" />
+        <ul class="todo-list" id="todoList"></ul>
+        <div class="todo-foot">
+          <button id="todoClear" class="todo-clear" type="button">清除已完成</button>
+        </div>
+<div class="cal-block" id="calBlock" hidden>
+          <div class="cal-head">今日日程</div>
+          <ul class="cal-list" id="calList"></ul>
+        </div>
+        <div class="cal-block" id="remBlock" hidden>
+          <button class="cal-head cal-toggle" id="remToggle" type="button" aria-expanded="false" aria-controls="remList">
+            <span>提醒事项<span class="rem-summary" id="remSummary"></span></span>
+            <svg class="chev" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <ul class="cal-list" id="remList" hidden></ul>
+        </div>
+        
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="stage">
+  <form id="searchForm" class="search" role="search" autocomplete="off">
+    <div class="search-tabs" role="tablist" aria-label="选择搜索引擎">
+      <button class="engine" type="button" role="tab" data-engine="baidu" aria-selected="true">百度</button>
+      <button class="engine" type="button" role="tab" data-engine="bing" aria-selected="false">必应</button>
+      <button class="engine" type="button" role="tab" data-engine="google" aria-selected="false">Google</button>
+    </div>
+    <input id="q" name="q" type="text" placeholder="寻找答案，发现可能……" aria-label="搜索关键词" spellcheck="false" autocomplete="off" enterkeyhint="search" />
+    <button class="go" id="goBtn" type="submit">百度一下</button>
+    <div id="history" class="history" hidden></div>
+    <div id="suggest" class="history" hidden></div>
+  </form>
+
+  <p class="tagline">以人为始 · 以事为舟 · 以生活为岸</p>
+</main>
+
+<footer class="foot">
+  <div class="clock"><span id="clock">--:--:--</span></div>
+  <p class="hint">Enter 搜索 · ↓ 历史 · ← → 翻壁纸 · Alt+1/2/3 切引擎 · / 聚焦</p>
+  <div class="credit">
+    <span class="credit-text">壁纸来自 <a href="https://www.bing.com" target="_blank" rel="noopener">Bing</a></span>
+    <div class="flip-date" id="flipDate" title="壁纸日期">
+      <span class="fd-inner"><span class="fd-text" id="fdText">—</span></span>
+    </div>
+  </div>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/vendor/lunar.min.js" defer></script>
+<script src="/app.js" defer></script>
+</body>
+</html>

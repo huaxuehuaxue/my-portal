@@ -1,0 +1,21 @@
+# 运行时数据与隐私
+data/
+logs/
+*.log
+*.db
+*.db-wal
+*.db-shm
+
+# 本机壁纸归档（体积大，不随仓库分发）
+wallpapers/
+
+# 编译产物 / 本机二进制
+bin/CalendarBridge.app/
+bin/calendar-events
+
+# 文档截图只保留 README 头图
+docs/*
+!docs/preview.jpg
+
+# macOS
+.DS_Store
