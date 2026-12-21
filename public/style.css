@@ -855,6 +855,18 @@ body:not(.has-wall) .bg { background: radial-gradient(120% 100% at 18% 0%, #2241
   justify-content: flex-start;
   padding: clamp(40px, calc(19vh - 75px), 130px) 20px 8vh;
   text-align: center;
+  transition: opacity 0.55s ease;
+}
+
+/* 闲置 3 秒后隐去搜索区，把画面留给壁纸；移动鼠标或按键立即恢复 */
+body.search-idle .stage {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.search-idle,
+body.search-idle * {
+  cursor: none !important;
 }
 
 .tagline {

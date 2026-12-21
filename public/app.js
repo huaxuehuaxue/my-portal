@@ -1949,3 +1949,63 @@ setInterval(() => {
 if (window.matchMedia('(pointer: fine)').matches) {
   input.focus({ preventScroll: true });
 }
+
+/* ---------- 闲置欣赏：3 秒无操作且页面在前台时隐去搜索区 ---------- */
+
+const IDLE_AFTER_MS = 3000;
+let lastActivityAt = Date.now();
+let idleTimer = null;
+
+function overlayOpen() {
+  return Boolean(
+    (historyBox && !historyBox.hidden) ||
+    (suggestBox && !suggestBox.hidden)
+  );
+}
+
+function canHideForIdle() {
+  return document.visibilityState === 'visible' && document.hasFocus() && !overlayOpen();
+}
+
+function armIdleCheck() {
+  clearTimeout(idleTimer);
+  const wait = Math.max(0, IDLE_AFTER_MS - (Date.now() - lastActivityAt));
+  idleTimer = setTimeout(checkIdle, wait);
+}
+
+function checkIdle() {
+  if (!canHideForIdle()) {
+    idleTimer = setTimeout(checkIdle, 500);
+    return;
+  }
+  if (Date.now() - lastActivityAt >= IDLE_AFTER_MS) {
+    document.body.classList.add('search-idle');
+  } else {
+    armIdleCheck();
+  }
+}
+
+function wakeFromIdle() {
+  lastActivityAt = Date.now();
+  document.body.classList.remove('search-idle');
+  if (document.visibilityState === 'visible' && document.hasFocus()) armIdleCheck();
+}
+
+for (const evt of ['mousemove', 'pointermove', 'pointerdown', 'mousedown', 'keydown', 'input', 'wheel', 'touchstart', 'scroll']) {
+  document.addEventListener(evt, wakeFromIdle, { passive: true, capture: true });
+}
+
+window.addEventListener('focus', wakeFromIdle);
+window.addEventListener('blur', () => {
+  clearTimeout(idleTimer);
+  document.body.classList.remove('search-idle');
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') wakeFromIdle();
+  else {
+    clearTimeout(idleTimer);
+    document.body.classList.remove('search-idle');
+  }
+});
+
+wakeFromIdle();
