@@ -656,6 +656,20 @@ function imageCandidates(im) {
 
 const imageLocks = new Map();
 
+// 下载失败后的冷却：不让每个请求都重跑一整轮（2 个候选 × 2 次 × 60s ≈ 4 分钟）
+const UPGRADE_COOLDOWN = 10 * 60 * 1000; // 本地已有图、只差 4K：10 分钟内不再重试
+const MISSING_COOLDOWN = 2 * 60 * 1000; // 本地缺图：2 分钟内不再重试
+const GRACE_MS = 3000; // 本地缺图时最多等这么久，等不到就交给后台
+const downloadFailedAt = new Map();
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function inCooldown(file, usable) {
+  const at = downloadFailedAt.get(file);
+  if (!at) return false;
+  return Date.now() - at < (usable ? UPGRADE_COOLDOWN : MISSING_COOLDOWN);
+}
+
 async function ensureImage(im) {
   const file = imagePath(im.iso);
   if (imageLocks.has(file)) return imageLocks.get(file);
@@ -664,11 +678,31 @@ async function ensureImage(im) {
   return task;
 }
 
+// 起一个后台下载任务（冷却中返回 null）；调用方自己决定要不要等一小会儿
+function startDownload(im, usable) {
+  const file = imagePath(im.iso);
+  if (inCooldown(file, usable)) return null;
+  const task = ensureImage(im);
+  task.catch((err) => console.warn(`[壁纸] 后台取图 ${im.iso} 失败：${err.message}`));
+  return task;
+}
+
+// 后台并行升级 4K：请求路径绝不等它
+function upgradeInBackground(im, usable) {
+  startDownload(im, usable);
+}
+
 async function ensureImageInner(im) {
   const file = imagePath(im.iso);
   const existing = await fsp.stat(file).catch(() => null);
+  const usable = Boolean(existing && existing.size > 20000);
 
-  if (existing && existing.size > 20000 && (await isHighRes(file))) return file;
+  if (usable && (await isHighRes(file))) return file;
+  if (inCooldown(file, usable)) {
+    if (usable) return file;
+    throw new Error('下载冷却中');
+  }
+
   await fsp.mkdir(WALL_DIR, { recursive: true });
 
   let lastError;
@@ -683,15 +717,22 @@ async function ensureImageInner(im) {
         const dim = jpegSize(buf);
         const spec = dim ? `${dim.width}×${dim.height}` : '';
         console.log(`[壁纸] 已缓存 ${im.iso}.jpg（${spec} ${(buf.length / 1048576).toFixed(1)} MB）`);
+        if (dim && dim.width >= 3000) {
+          downloadFailedAt.delete(file);
+        } else {
+          // 只拿到兜底图：记冷却，别让下一个请求又去重下 4K
+          downloadFailedAt.set(file, Date.now());
+        }
         return file;
       } catch (err) {
         lastError = err;
-        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 700));
+        if (attempt === 0) await sleep(700);
       }
     }
   }
 
-  if (existing && existing.size > 20000) return file; // 拿不到 4K 时保留旧图
+  downloadFailedAt.set(file, Date.now());
+  if (usable) return file; // 拿不到 4K 时保留旧图
   throw lastError || new Error('下载失败');
 }
 
@@ -725,7 +766,9 @@ async function archiveMissing(images) {
     try {
       const file = imagePath(im.iso);
       const st = await fsp.stat(file).catch(() => null);
-      if (st && st.size > 20000 && (await isHighRes(file))) continue;
+      const usable = Boolean(st && st.size > 20000);
+      if (usable && (await isHighRes(file))) continue;
+      if (inCooldown(file, usable)) continue; // 冷却中：留给后台，不重复发起整轮下载
       await ensureImage(im);
       added += 1;
     } catch (err) {
@@ -1064,20 +1107,26 @@ const server = http.createServer(async (req, res) => {
 
     const wall = pathname.match(/^\/wallpaper\/(\d{4}-\d{2}-\d{2})\.jpg$/);
     if (wall) {
-      const im = state.images.find((x) => x.iso === wall[1]);
-      if (im) {
-        try {
-          const file = await ensureImage(im);
-          return await sendWallpaper(req, res, file);
-        } catch (err) {
-          console.warn(`[壁纸] 取图失败 ${im.iso}：${err.message}`);
-          return sendText(res, 502, '壁纸下载失败');
-        }
+      const iso = wall[1];
+      const im = state.images.find((x) => x.iso === iso);
+      const file = imagePath(iso);
+      const st = await fsp.stat(file).catch(() => null);
+
+      // 本地有图先给图：请求绝不等下载；不是 4K 就丢给后台并行升级
+      if (st && st.size > 20000) {
+        if (im && !(await isHighRes(file))) upgradeInBackground(im, true);
+        return await sendWallpaper(req, res, file);
       }
-      // 不在最近 8 天里，但归档目录里有：直接给（一年回溯的图就靠这条路径访问）
-      const archived = imagePath(wall[1]);
-      const st = await fsp.stat(archived).catch(() => null);
-      if (st && st.size > 20000) return await sendWallpaper(req, res, archived);
+
+      // 本地缺图：后台并行下载，只给 3 秒宽限；等不到就 404，前端自己会重试
+      if (im) {
+        const task = startDownload(im, false);
+        const ready = task ? await Promise.race([task.catch(() => null), sleep(GRACE_MS)]) : null;
+        if (ready) return await sendWallpaper(req, res, ready);
+        return sendText(res, 404, '壁纸下载中');
+      }
+
+      // 不在最近 8 天里，归档目录里也没有
       return sendText(res, 404, '该日期没有壁纸');
     }
 
