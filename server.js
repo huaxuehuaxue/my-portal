@@ -481,6 +481,42 @@ function imagePath(iso) {
   return path.join(WALL_DIR, `${iso}.jpg`);
 }
 
+// 归档目录里最新一张可用图的日期（>20KB 才算数）：本地已有的图不能被数据源「回退」覆盖
+async function latestLocalIso() {
+  let names;
+  try {
+    names = await fsp.readdir(WALL_DIR);
+  } catch {
+    return null;
+  }
+  const isos = names
+    .filter((name) => /^\d{4}-\d{2}-\d{2}\.jpg$/.test(name))
+    .map((name) => name.slice(0, 10))
+    .sort()
+    .reverse();
+  for (const iso of isos) {
+    const st = await fsp.stat(imagePath(iso)).catch(() => null);
+    if (st && st.size > 20000) return iso;
+  }
+  return null;
+}
+
+// 本地已有、但数据源这次没给到的日期：补一条元数据，标题优先取清单，其次归档源
+async function localEntry(iso) {
+  await loadManifest();
+  const own = (manifest.items && manifest.items[iso]) || {};
+  const ref = archiveCache.images.find((e) => e && String(e.date) === iso) || {};
+  return {
+    date: iso.replaceAll('-', ''),
+    iso,
+    title: own.title || (ref.title ? decodeEntities(ref.title).trim() : '') || `${iso} 必应壁纸`,
+    copyright: own.copyright || (ref.copyright ? decodeEntities(ref.copyright).trim() : ''),
+    url: String(ref.bing_url || '').replace(/^http:/, 'https:'),
+    host: 'https://www.bing.com',
+    source: 'local',
+  };
+}
+
 function jpegSize(buf) {
   if (!buf || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
   let i = 2;
@@ -522,10 +558,10 @@ function shiftIso(startdate, days) {
 }
 
 // 归档源：带一年以上历史、直接给 UHD 直链；国内可访问，按“本地日期”标注
-async function fetchFromArchive(count) {
+async function fetchFromArchive(count, force = false) {
   const now = Date.now();
   let items;
-  if (archiveCache.images.length && now - archiveCache.at < 6 * 3600 * 1000) {
+  if (!force && archiveCache.images.length && now - archiveCache.at < 6 * 3600 * 1000) {
     items = archiveCache.images;
   } else {
     const raw = await request(ARCHIVE_JSON, { as: 'json', timeout: 30000 });
@@ -624,7 +660,13 @@ function archiveItems(files) {
 }
 
 async function fetchArchive(count = 8) {
-  const [archiveRes, officialRes] = await Promise.allSettled([fetchFromArchive(count), fetchOfficial(count)]);
+  // 归档缓存里没有本地已有的最新日期 → 说明缓存放旧了（归档源当天常滞后），强制重取一次
+  const localLatest = await latestLocalIso();
+  const cacheStale = Boolean(localLatest) && !archiveCache.images.some((e) => e && String(e.date) === localLatest);
+  const [archiveRes, officialRes] = await Promise.allSettled([
+    fetchFromArchive(count, cacheStale),
+    fetchOfficial(count),
+  ]);
   const archive = archiveRes.status === 'fulfilled' ? archiveRes.value : [];
   const official = officialRes.status === 'fulfilled' ? officialRes.value : [];
 
@@ -782,7 +824,16 @@ async function archiveMissing(images) {
 async function refreshWallpaper(count = 8) {
   if (refreshing) return refreshing;
   refreshing = (async () => {
-    const images = await fetchArchive(count);
+    let images = await fetchArchive(count);
+
+    // 只前进不后退：数据源抽风（官方接口超时、归档源滞后）时，本地已有的更新日期不能被覆盖回昨天
+    const localLatest = await latestLocalIso();
+    if (localLatest && (!images.length || localLatest > images[0].iso)) {
+      const entry = await localEntry(localLatest);
+      images = [entry, ...images.filter((im) => im.iso !== localLatest)].slice(0, count);
+      console.log(`[壁纸] 本地已有 ${localLatest}，数据源滞后，保留本地最新一天`);
+    }
+
     state = { updatedAt: new Date().toISOString(), today: images[0].iso, images };
     await fsp.mkdir(DATA_DIR, { recursive: true });
     await fsp.writeFile(META_FILE, JSON.stringify(state, null, 2), 'utf8');
